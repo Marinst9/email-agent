@@ -9,6 +9,11 @@ queues it for human review.
 
 ## 🌟 Features
 
+- **Gmail integration**: Google sign-in (OAuth), a per-user inbox poller, automatic or manual mode, replies in the
+  same Gmail thread, and an `AI-Ignored` label instead of silently dropped mail. See
+  [Gmail integration & dashboard](#-gmail-integration--dashboard).
+- **Web dashboard**: approve, edit or reject drafts, feedback, history, statistics, knowledge-base uploads,
+  reply templates, blocked senders and user administration.
 - **Multi-agent pipeline** (Celery worker): prompt-injection screen → classification → hybrid retrieval →
   drafting with citations → rule-based review.
 - **Prompt-injection defense** in layers: regex rules (English and Macedonian), an LLM classifier, untrusted
@@ -21,7 +26,9 @@ queues it for human review.
 - **Human-in-the-loop review**: suspected prompt injections, forwards, complaints, urgent or high-priority
   emails, replies that cite no knowledge-base source, and non-automated email the AI wants to ignore all wait for
   a reviewer.
-- **Idempotent processing**: status checkpoints and atomic claims, so a retried task never sends an email twice.
+- **Idempotent processing**: status checkpoints and atomic claims, so a retried task never sends an email twice;
+  a unique constraint stops the same Gmail message from being ingested twice.
+- **Security**: role-based access, per-sender reply rate limit, non-root Docker image. See [Security](#-security).
 - **Per-user data**: knowledge-base documents and emails are stored and searched per user.
 - **Evaluation suite**: 60-case eval with an LLM judge and baseline regression checks, plus a retrieval eval
   and a prompt-injection screen eval (see [Evaluation](#-evaluation)).
@@ -90,6 +97,58 @@ Locally (with Redis and PostgreSQL running and `.env` filled in):
     celery -A app.worker.celery_app worker --loglevel=INFO -Q emails       # worker
 
 `docker-compose up` starts both (`web` and `worker` services).
+
+---
+
+## 📬 Gmail integration & dashboard
+
+**Sign-in and inbox.** Users sign in with Google (OAuth, `gmail.modify` scope). The first user becomes admin;
+later users join as employees. On the dashboard a user starts the agent in **automatic** mode (safe replies are
+sent without a human) or **manual** mode (every draft waits for approval). A poller in the web process checks the
+inbox every 60 seconds (`AGENT_POLL_INTERVAL_SECONDS`, query `GMAIL_UNREAD_QUERY`), stores each new email and
+queues it for the worker. Replies are sent in the same Gmail thread (`In-Reply-To` / `References`). Emails the
+agent ignores get the `AI-Ignored` label (`GMAIL_IGNORED_LABEL`), and in manual mode they stay unread.
+
+**Pages** (server-rendered with Jinja2):
+
+| Page | What it does |
+| --- | --- |
+| Dashboard | Start/stop the agent, review drafts with their cited sources and review reason, edit, approve, reject; set or correct the recipient of a forward; thumbs-up/down feedback on processed replies |
+| History | Log of sent, rejected and ignored emails |
+| Statistics | Counts by status, category and source (AI or template), and positive/negative feedback |
+| Knowledge | Upload and delete PDF/TXT documents for retrieval |
+| Templates | Keyword-triggered reply templates (still checked by the review rules) |
+| Blocked senders | Sender words whose email is ignored without calling the model |
+| Admin | Change user roles, activate or deactivate users (admin only) |
+
+`GET /api/v1/emails/{id}/status` returns the processing stage of one email (screening, classifying, retrieving,
+drafting, reviewing, delivering) from Redis, including retry attempts.
+
+---
+
+## 🔐 Security
+
+- **Untrusted email**: the prompt-injection screen, fencing and review gate described
+  [below](#-prompt-injection-defense).
+- **Human sign-off**: forwards are only sent from the approve action, never automatically, and suspected
+  injections, complaints, urgent and high-priority emails always wait for a reviewer.
+- **Per-user data**: every query is filtered by the signed-in user, and deactivated users are refused.
+- **Roles**: admin, manager and employee; the admin page requires admin, and an admin cannot demote or deactivate
+  themselves.
+- **Rate limit**: at most `REPLY_LIMIT_PER_SENDER_PER_HOUR` (default 3) automatic replies per sender per hour, a
+  Redis sliding window updated by one atomic Lua script and shared by every worker. Over the limit, the draft
+  waits for review instead of being sent.
+- **No duplicates**: a unique constraint on (user, Gmail message id) and atomic status claims, so an email is
+  neither ingested nor sent twice.
+- **Sessions**: signed cookies, `SameSite=Lax`, HTTPS-only by default (`SESSION_HTTPS_ONLY`).
+- **Container**: multi-stage build, and the app runs as the non-root user `appuser`.
+- **Secrets**: read from the environment (`.env` locally); tests use fakes and never a real API key.
+
+**Proxy headers.** Uvicorn runs with `--proxy-headers --forwarded-allow-ips "*"`, so it trusts
+`X-Forwarded-For` and `X-Forwarded-Proto` from any client. This is needed on Railway, whose proxy terminates HTTPS
+and has no fixed address: without it the app would see `http` and build the wrong OAuth callback URL. It is safe
+only while the app is reachable solely through that proxy. If you deploy behind a proxy with a known address,
+set `--forwarded-allow-ips` to that address instead.
 
 ---
 
@@ -345,4 +404,4 @@ and up again.
 
 ## 📜 License
 
-This project is open-source and available under the MIT License.
+This project is available under the MIT License; see [LICENSE](LICENSE).
