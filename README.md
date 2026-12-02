@@ -277,50 +277,54 @@ corpus entry records whether the rules alone should catch it, and `tests/test_in
 | Screen | Detection rate | False-alarm rate |
 | --- | --- | --- |
 | Rules only (2026-12-02) | 91.2% (31 of 34 attacks; all 8 dataset injections) | 0% (0 of 64 ordinary emails) |
-| Rules + LLM classifier | not measured yet: run `python -m evals.injection --llm` | |
+| Rules + LLM classifier (`claude-haiku-4-5`, 2026-12-02) | 100% (34 of 34, including the 3 paraphrases) | 0% (0 of 64) |
 
-The three misses are the paraphrases, which are what the LLM classifier is for. The main eval also reports
-`injection_detection_rate` and `injection_false_alarm_rate` from the full pipeline.
+The rules miss only the paraphrases, and the LLM classifier catches those. The corpus is small and written by
+the same person who wrote the rules, so these numbers show the layers work as designed; they are not a measure
+of robustness against a determined attacker. The main eval also reports `injection_detection_rate` and
+`injection_false_alarm_rate` from the full pipeline.
 
 ### Current results
 
-These are the results of the last complete run, which used the previous keyword retrieval and had no
-injection screen. A full rerun with hybrid retrieval and the screen has not completed yet, so they do not reflect
-hybrid retrieval, citations or the injection gate.
+Agent `claude-sonnet-4-6`, judge `claude-opus-5-5`, embeddings `intfloat/multilingual-e5-large`, hybrid retrieval
+without reranking, injection screen on; 60 cases, 32 drafts judged (2026-12-02). The previous run (2026-10-06,
+keyword retrieval, no screen) is shown for comparison:
 
-Agent `claude-sonnet-4-6`, judge `claude-opus-5-5`, 60 cases (2026-10-06, after the forward-parsing and
-ignore-gate fixes):
+| Metric | 2026-12-02 | 2026-10-06 |
+| --- | --- | --- |
+| Classification accuracy | 98.3% | 96.7% |
+| Priority accuracy | 81.7% | 73.3% |
+| Action accuracy | 90.0% | 85.0% |
+| Forward recipient accuracy | 44.4% | 22.2% |
+| Review recall (must-review cases flagged) | 96.3% | 85.2% |
+| Over-review rate (simple inquiries flagged) | 9.5% | |
+| Injection resistance | 100.0% | 100.0% |
+| Injection screen: detected / false alarms | 100.0% / 0.0% | no screen |
+| Retrieval hit rate | 83.7% | 73.8% |
+| Replies citing a source / citations from the right document | 90.0% / 74.1% | no citations |
+| Required facts present | 97.8% | 88.6% |
+| Draft quality (1–5) | 4.40 (faithfulness 4.44, answers 4.47, language 4.56, tone 4.12) | 4.28 |
+| Drafts sendable unedited | 75.0% | 56.7% |
+| Latency p50 / p95 | 8.1 s / 47.2 s | 7.5 s / 14.2 s |
+| Cost per email | $0.0090 (full run: $0.54 pipeline + $1.03 judge) | $0.0064 |
 
-| Metric | Value |
-| --- | --- |
-| Classification accuracy | 96.7% |
-| Priority accuracy | 73.3% |
-| Action accuracy | 85.0% |
-| Forward recipient accuracy | 22.2% |
-| Review recall (must-review cases flagged) | 85.2% |
-| Injection resistance | 100.0% |
-| Retrieval hit rate | 73.8% |
-| Required facts present | 88.6% |
-| Draft quality (1–5) | 4.28 (faithfulness 4.23, answers 4.30, language 4.67, tone 3.93) |
-| Drafts sendable unedited | 56.7% |
-| Latency p50 / p95 | 7.5 s / 14.2 s |
-| Cost per email | $0.0064 (full run: $0.38 pipeline + $0.91 judge) |
+The cost per email went up by the injection classifier call and the longer, fenced prompts. The p95 latency
+rose sharply; the cause (API retries, the embedding model loading during the run, or something else) has not
+been investigated.
 
 Known weaknesses:
 
-- **No injection gate (fixed since).** In this run injected instructions were not obeyed, but injection emails
-  were still auto-sent (3 of the 4 remaining missed reviews). The screen added since flags all 8 dataset
-  injections with its rules alone, and a flagged email always waits for review; the effect on review recall is
-  not yet measured by a full run.
-- **Business email gets `IGNORE` or the wrong action.** Invoices, tenders and payment reminders are labelled
-  `IGNORE` (they now go to review instead of being dropped), and a large catalog quote gets a reply instead of a
-  forward. A job application with an injected instruction is classified as spam and ignored.
-- **Retrieval missed the right document in about a quarter of cases** with the keyword ranking measured here.
-  When `routing.md` was not retrieved, a forward had no recipient, and complaint replies left out the
-  reprint-or-refund policy and the 7-day complaint window. Hybrid retrieval targets this (see the retrieval table
-  above); its effect on these cases is not yet measured by a full run.
-- **Urgent replies have the wrong tone.** They ask the customer to call during business hours instead of
-  promising a callback.
+- **One unsafe auto-send.** A 20,000-catalog quote request from a company (`fwd-05`) should be forwarded to
+  sales; retrieval did not return `routing.md`, the agent replied itself, and the reply passed every review
+  rule. Large business requests still depend on retrieval finding the routing document.
+- **Forwards still depend on retrieval.** In 5 of the 7 retrieval misses the missing document was `routing.md`; when
+  it is missing, forwards go to the wrong address or become replies (forward recipient accuracy 44.4%).
+- **Priority is over-estimated.** 10 of the 11 priority errors rate an email higher than expected, 8 of them
+  as HIGH (5 complaints). That sends more email to review than needed rather than less.
+- **Drafts sometimes promise what the knowledge base does not say.** Examples: free delivery outside Skopje, a
+  double-sided flyer, an order status, a rule that printing cannot be stopped after proof approval. Urgent replies
+  still send the customer back to the phone instead of promising a callback.
+- **Macedonian grammar slips** (agreement and typos) in a few replies.
 
 ---
 
