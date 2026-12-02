@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 import app.services.ai_agents as ai_agents_module
 import app.services.chunking as chunking_module
+import app.services.injection as injection_module
 import app.services.knowledge as knowledge_module
 import app.services.retrieval as retrieval_module
 import evals.hybrid_index as hybrid_index_module
@@ -32,7 +33,7 @@ from evals.schema import CallUsage, EvalCase, JudgeVerdict, PipelineOutput
 
 EVAL_USER = "eval@lumenprint.mk"
 # Bump to invalidate every cached result after a harness change that affects outputs.
-HARNESS_VERSION = "2"
+HARNESS_VERSION = "3"
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -110,6 +111,7 @@ def digest(*parts: object) -> str:
 
 PIPELINE_MODULES = (
     ai_agents_module,
+    injection_module,
     knowledge_module,
     retrieval_module,
     chunking_module,
@@ -168,6 +170,8 @@ async def run_pipeline(
         would_auto_send=result.action.name == "REPLY" and not result.review.needs_review,
         retrieved_sources=[doc.filename or "?" for doc in result.retrieved_docs],
         cited_sources=[c.filename or "?" for c in draft.citations] if draft else [],
+        injection_detected=result.injection.detected,
+        injection_signals=result.injection.signals,
         latency_s=round(latency, 3),
         calls=recorder.calls,
     )

@@ -91,6 +91,12 @@ class Settings(DatabaseSettings):
     rerank_model: str = "claude-haiku-4-5"
     rerank_candidates: int = 20
 
+    # Prompt-injection screen: the rules always run; the LLM classifier runs when they find nothing.
+    injection_classifier_enabled: bool = True
+    injection_model: str = "claude-haiku-4-5"
+    # Minimum classifier confidence for an email to count as an injection attempt.
+    injection_threshold: float = Field(default=0.5, ge=0, le=1)
+
 
 @lru_cache
 def get_settings() -> Settings:

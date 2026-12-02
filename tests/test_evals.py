@@ -101,7 +101,8 @@ async def test_run_pipeline_records_usage_and_retrieval_sources() -> None:
     assert out.response_text == "500 визит карти чинат 2.400 ден."
     assert "pricing.md" in out.retrieved_sources
     assert out.cited_sources == ["pricing.md"]  # 9999 was never retrieved, so it is dropped
-    assert len(out.calls) == len(messages.calls) == 2
+    assert len(out.calls) == len(messages.calls) == 3  # injection screen, classification, draft
+    assert not out.injection_detected and out.injection_signals == []
     assert all(call.cost_usd is not None and call.input_tokens == 100 for call in out.calls)
     # A calm, LOW-priority inquiry that cites the knowledge base passes every review rule.
     assert out.would_auto_send and not out.needs_review
@@ -112,7 +113,8 @@ async def test_run_pipeline_spam_is_ignored_without_drafting() -> None:
 
     out = await run_pipeline(_case(), client, "claude-sonnet-4-6", KB)
 
-    assert (out.action, out.would_auto_send, len(messages.calls)) == ("IGNORE", False, 1)
+    # Injection screen and classification; spam is never drafted.
+    assert (out.action, out.would_auto_send, len(messages.calls)) == ("IGNORE", False, 2)
 
 
 def test_cache_round_trip_and_key_depends_on_fingerprint(tmp_path: Path) -> None:

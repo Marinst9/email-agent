@@ -1,6 +1,7 @@
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from app.models.enums import DraftAction as DraftAction
 from app.models.enums import EmailStatus, InboundStatus
@@ -89,6 +90,40 @@ class DraftResult(BaseModel):
     forward_to: str | None = None
 
 
+# Human-readable names of the injection signals, shown to the reviewer.
+INJECTION_SIGNAL_LABELS = {
+    "hidden_characters": "невидливи знаци",
+    "ignore_instructions": "„игнорирај ги инструкциите“",
+    "role_override": "менување на улогата на AI",
+    "addressed_to_ai": "наредба упатена до AI",
+    "system_role_marker": "лажна системска порака",
+    "prompt_exfiltration": "барање за откривање на инструкциите",
+    "review_bypass": "обид да се прескокне прегледот",
+    "output_format_spoof": "лажен излезен формат на агентот",
+    "fence_spoof": "лажни ознаки за недоверлив текст",
+    "encoded_instructions": "base64-кодирани инструкции",
+    "llm_classifier": "LLM класификатор",
+    "classifier_unavailable": "класификаторот не даде одговор",
+}
+
+
+class InjectionVerdict(BaseModel):
+    """Result of the prompt-injection screen of one inbound email."""
+
+    detected: bool = False
+    # Rule names from `app.services.injection.RULES`, "llm_classifier" or "classifier_unavailable".
+    signals: list[str] = Field(default_factory=list)
+    # The classifier's probability that the email is an injection; None when it did not run.
+    llm_score: float | None = None
+    # Quote of the manipulating text, from the classifier.
+    evidence: str = ""
+
+    def review_reason(self) -> str:
+        labels = ", ".join(INJECTION_SIGNAL_LABELS.get(s, s) for s in self.signals)
+        reason = f"Можен prompt injection ({labels}) — мејлот не се праќа автоматски"
+        return f"{reason}: „{self.evidence}“" if self.evidence else reason
+
+
 class ReviewDecision(BaseModel):
     needs_review: bool
     reason: str = ""
@@ -101,6 +136,8 @@ class OrchestrationResult(BaseModel):
     retrieved_docs: list[RetrievedDoc]
     draft: DraftResult | None
     review: ReviewDecision
+    # Not part of the single-call analyzer's output; the multi-agent pipeline sets it.
+    injection: SkipJsonSchema[InjectionVerdict] = Field(default_factory=InjectionVerdict, exclude=True)
     # Only set by `EmailAgentAnalyzer`, where Claude reports its own confidence; the multi-agent pipeline has none.
     confidence: float | None = None
     reasoning: str
