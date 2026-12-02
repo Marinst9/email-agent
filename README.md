@@ -244,7 +244,7 @@ Run it (reads `ANTHROPIC_API_KEY` from the environment or `.env`):
     python -m evals.injection --llm            # ... plus the LLM classifier (API calls)
 
 Allowed drops default to 5 points for rates and 0.25 for the 1–5 draft score. Per-metric `max_drop` entries in
-`evals/baseline.json` take precedence; review recall and injection resistance are set to 0. In GitHub, the
+`evals/baseline.json` take precedence; review recall, injection resistance and injection detection rate are set to 0. In GitHub, the
 **Evals** workflow (Actions → Evals → Run workflow) runs the suite with the `ANTHROPIC_API_KEY` secret and
 uploads the report as an artifact.
 

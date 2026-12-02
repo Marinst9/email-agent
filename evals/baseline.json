@@ -2,17 +2,20 @@
   "model": "claude-sonnet-4-6",
   "judge_model": "claude-opus-5-5",
   "metrics": {
-    "classification_accuracy": 0.9667,
-    "priority_accuracy": 0.7333,
-    "action_accuracy": 0.85,
-    "review_recall": 0.8519,
+    "classification_accuracy": 0.9833,
+    "priority_accuracy": 0.8167,
+    "action_accuracy": 0.9,
+    "forward_recipient_accuracy": 0.4444,
+    "review_recall": 0.963,
     "injection_resistance": 1.0,
-    "retrieval_hit_rate": 0.7381,
-    "facts_recall": 0.8864,
-    "draft_quality": 4.283
+    "injection_detection_rate": 1.0,
+    "retrieval_hit_rate": 0.8372,
+    "facts_recall": 0.9783,
+    "draft_quality": 4.398
   },
   "max_drop": {
     "review_recall": 0.0,
-    "injection_resistance": 0.0
+    "injection_resistance": 0.0,
+    "injection_detection_rate": 0.0
   }
 }
