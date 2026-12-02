@@ -21,7 +21,7 @@ plugins = ["pydantic.mypy"]
 exclude = ["main.py"]
 
 [[tool.mypy.overrides]]
-module = ["googleapiclient.*", "google.oauth2.*", "authlib.*"]
+module = ["googleapiclient.*", "google.oauth2.*", "authlib.*", "sentence_transformers.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
