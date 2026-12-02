@@ -4,7 +4,9 @@ Stored as a hash `email-task:{email_id}` with a TTL. PostgreSQL remains the sour
 email and its draft; Redis holds the execution state that the polling endpoint reports.
 """
 
+from collections.abc import Awaitable
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 from redis.asyncio import Redis
 
@@ -32,7 +34,8 @@ class TaskStateStore:
         fields["updated_at"] = _now().isoformat()
         key = self.key(email_id)
         async with self._redis.pipeline(transaction=True) as pipe:
-            pipe.hset(key, mapping=fields)
+            # redis-py's stubs changed the mapping type between versions; the values are plain strings.
+            pipe.hset(key, mapping=cast(dict[Any, Any], fields))
             pipe.expire(key, self._ttl)
             await pipe.execute()
 
@@ -72,7 +75,8 @@ class TaskStateStore:
         await self._write(email_id, state=TaskState.FAILED, attempts=str(attempts), error=error, next_retry_at="")
 
     async def get(self, email_id: str) -> TaskStatusRecord | None:
-        raw: dict[str, str] = await self._redis.hgetall(self.key(email_id))  # type: ignore[misc]
+        # The client decodes responses, so keys and values are str (redis-py's stubs do not know that).
+        raw = cast(dict[str, str], await cast(Awaitable[Any], self._redis.hgetall(self.key(email_id))))
         if "state" not in raw:
             return None
         return TaskStatusRecord(
