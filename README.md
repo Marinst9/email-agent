@@ -24,8 +24,8 @@ queues it for human review.
 - **Cited drafts**: the drafting agent names the knowledge-base chunks it used, and the review dashboard shows
   those snippets with file name and page.
 - **Human-in-the-loop review**: suspected prompt injections, forwards, complaints, urgent or high-priority
-  emails, replies that cite no knowledge-base source, and non-automated email the AI wants to ignore all wait for
-  a reviewer.
+  emails, emails the classifier could not classify, replies that cite no knowledge-base source, and
+  non-automated email the AI wants to ignore all wait for a reviewer.
 - **Idempotent processing**: status checkpoints and atomic claims, so a retried task never sends an email twice;
   a unique constraint stops the same Gmail message from being ingested twice.
 - **Security**: role-based access, per-sender reply rate limit, non-root Docker image. See [Security](#-security).

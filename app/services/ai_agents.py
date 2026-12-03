@@ -7,9 +7,8 @@ from typing import Protocol
 
 from anthropic import AsyncAnthropic
 from anthropic.types import TextBlock
-from pydantic import ValidationError
 
-from app.agents import StructuredOutputError
+from app.agents import StructuredOutputError, create_validated
 from app.core.telemetry import log_usage
 from app.schemas.agent import (
     Citation,
@@ -83,7 +82,6 @@ _AUTOMATED_SENDER = re.compile(
 )
 _SOURCES_LINE = re.compile(r"^[\s*_#>-]*(?:ИЗВОРИ|SOURCES)[\s*_]*:(?P<value>.*)$", re.IGNORECASE)
 _UNSUBSCRIBE_MARKERS = ("unsubscribe", "одјавете се", "за одјава")
-_JSON_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
 
 
 class DocumentSearcher(Protocol):
@@ -103,14 +101,6 @@ async def _no_progress(stage: TaskStage) -> None:
 
 def _first_text(content: Sequence[object]) -> str:
     return next((block.text for block in content if isinstance(block, TextBlock)), "")
-
-
-def parse_classification(raw: str) -> Classification:
-    try:
-        return Classification.model_validate_json(_JSON_FENCE.sub("", raw.strip()))
-    except ValidationError:
-        logger.warning("Could not parse classification, using defaults: %r", raw[:200])
-        return Classification()
 
 
 def parse_draft_action(text: str) -> DraftAction:
@@ -159,14 +149,20 @@ class ClassificationAgent:
         self._model = model
 
     async def execute(self, email: GmailMessage) -> Classification:
-        response = await self._client.messages.create(
-            model=self._model,
-            max_tokens=150,
-            system=CLASSIFICATION_PROMPT,
-            messages=[{"role": "user", "content": fence_email(email, body_chars=300)}],
-        )
-        log_usage("classify", response)
-        return parse_classification(_first_text(response.content))
+        """Schema-validated, with correction retries. Transient API errors propagate (the task is retried);
+        output that never validates yields an `unavailable` classification, which the review gate holds."""
+        try:
+            return await create_validated(
+                self._client,
+                model=self._model,
+                system=CLASSIFICATION_PROMPT,
+                messages=[{"role": "user", "content": fence_email(email, body_chars=300)}],
+                output_model=Classification,
+                max_tokens=200,
+            )
+        except StructuredOutputError as exc:
+            logger.warning("No usable classification for email from %s: %s", email.sender, exc)
+            return Classification(unavailable=True)
 
 
 class RetrievalAgent:
@@ -263,6 +259,9 @@ class ReviewAgent:
         if injection is not None and injection.detected:
             # Checked first: whatever the draft says, a suspected injection is never sent or dropped unseen.
             reason = injection.review_reason()
+        elif classification.unavailable:
+            # Category and priority are only defaults: the complaint/urgent/priority rules below cannot be trusted.
+            reason = "Класификацијата не успеа — потребна човечка проверка"
         elif draft.action is DraftAction.IGNORE:
             # Only clear machine mail may disappear unseen; the model also "ignores" invoices, tenders and CVs.
             if email is not None and is_automated_email(email):

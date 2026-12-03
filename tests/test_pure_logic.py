@@ -5,7 +5,7 @@ import pytest
 from app.core.config import DatabaseSettings
 from app.schemas.agent import Citation, Classification, DraftAction, DraftResult
 from app.schemas.rules import BlockedWordForm, ReplyTemplateRead
-from app.services.ai_agents import ReviewAgent, parse_classification, parse_draft_action
+from app.services.ai_agents import ReviewAgent, parse_draft_action
 from app.services.rules import find_matching_template, is_blocked_sender
 
 
@@ -42,12 +42,6 @@ def test_blocked_sender_matching() -> None:
 
 def test_blocked_word_form_normalizes() -> None:
     assert BlockedWordForm(word="  Amazon ").word == "amazon"
-
-
-def test_parse_classification_handles_code_fences_and_garbage() -> None:
-    fenced = '```json\n{"category": "SPAM", "priority": "LOW", "language": "en", "sentiment": "negative"}\n```'
-    assert parse_classification(fenced).category == "SPAM"
-    assert parse_classification("not json") == Classification()
 
 
 def test_parse_draft_action() -> None:

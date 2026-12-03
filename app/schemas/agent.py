@@ -34,10 +34,18 @@ class ApproveForm(BaseModel):
 
 
 class Classification(BaseModel):
-    category: str = "INQUIRY"  # INQUIRY / COMPLAINT / URGENT_HUMAN / SPAM
-    priority: str = "MEDIUM"  # HIGH / MEDIUM / LOW
+    category: Literal["INQUIRY", "COMPLAINT", "URGENT_HUMAN", "SPAM"] = "INQUIRY"
+    priority: Literal["HIGH", "MEDIUM", "LOW"] = "MEDIUM"
     language: str = "mk"
     sentiment: str = "neutral"
+    # Set when the classifier gave no schema-valid answer. The defaults above are then a guess, so the
+    # review gate sends the email to a human instead of trusting them (fail closed).
+    unavailable: SkipJsonSchema[bool] = Field(default=False, exclude=True)
+
+    @field_validator("category", "priority", mode="before")
+    @classmethod
+    def _upper(cls, value: object) -> object:
+        return value.strip().upper() if isinstance(value, str) else value
 
 
 class RetrievedDoc(BaseModel):
