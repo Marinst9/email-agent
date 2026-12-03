@@ -1,8 +1,13 @@
 """The email processing pipeline executed by the Celery worker for one ingested email.
 
-QUEUED --filter/rules/LLM--> DRAFTED --deliver--> SENT | AWAITING_REVIEW (always for forwards, and
-   |                                                   for auto replies over the per-sender rate limit)
+QUEUED --filter/screen/rules/LLM--> DRAFTED --deliver--> SENT | AWAITING_REVIEW (always for forwards and
+   |                                                          suspected prompt injections, and for auto
+   |                                                          replies over the per-sender rate limit)
    \\--> IGNORED (blocked sender, spam, or AI decided to ignore clearly automated mail)
+
+Every email that passes the sender filter is screened for prompt injection (`app.services.injection`) before
+it reaches the classifier. A suspected injection always waits for a human, even when it is spam or matches a
+reply template.
 
 When the AI wants to ignore anything else (an invoice, a tender, a CV), the email goes to AWAITING_REVIEW
 instead, so business email is never dropped without a human seeing it.
@@ -31,6 +36,7 @@ from app.services.email_log import EmailLogService
 from app.services.embeddings import EmbeddingProvider
 from app.services.gmail import GmailClient
 from app.services.inbound import InboundEmailService
+from app.services.injection import InjectionGuard, LLMInjectionClassifier
 from app.services.knowledge import KnowledgeService
 from app.services.rate_limit import RedisReplyRateLimiter
 from app.services.retrieval import LLMReranker
@@ -74,6 +80,12 @@ class EmailPipeline:
             reranker=LLMReranker(ai_client, settings.rerank_model) if settings.rerank_enabled else None,
             top_k=settings.retrieval_top_k,
             rerank_candidates=settings.rerank_candidates,
+            injection_guard=InjectionGuard(
+                LLMInjectionClassifier(ai_client, settings.injection_model)
+                if settings.injection_classifier_enabled
+                else None,
+                threshold=settings.injection_threshold,
+            ),
         )
         self._gmail: GmailClient | None = None
 
@@ -107,6 +119,7 @@ class EmailPipeline:
             id=row.gmail_message_id, thread_id=row.thread_id, sender=row.sender, subject=row.subject, body=row.body
         )
         # Transient LLM errors propagate from here; nothing has been written yet, so a retry starts clean.
+        injection = await self._orchestrator.screen(message, on_stage=self._on_stage)
         # Classification runs before template matching so a template reply to an urgent email or a
         # complaint goes through the same review rules as an AI draft.
         classification = await self._orchestrator.classify(message, on_stage=self._on_stage)
@@ -122,7 +135,7 @@ class EmailPipeline:
                 reasoning=reasoning,
                 from_template=True,
             )
-            review = self._orchestrator.review(draft, classification, message)
+            review = self._orchestrator.review(draft, classification, message, injection)
             row.response = template.response
             row.action = DraftAction.REPLY.value
             row.source = f"{TEMPLATE_SOURCE_PREFIX}: {template.name}"
@@ -138,7 +151,12 @@ class EmailPipeline:
         else:
             history = await self._log.thread_history(row.user_email, row.thread_id)
             result = await self._orchestrator.process(
-                message, row.user_email, history, on_stage=self._on_stage, classification=classification
+                message,
+                row.user_email,
+                history,
+                on_stage=self._on_stage,
+                classification=classification,
+                injection=injection,
             )
 
             # An IGNORE the review gate did not accept (anything but clear machine mail) waits for a human.

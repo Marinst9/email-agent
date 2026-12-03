@@ -6,6 +6,7 @@ from app.models.enums import InboundStatus
 from app.schemas.agent import Classification
 from app.schemas.rules import ReplyTemplateRead
 from app.services.ai_agents import CLASSIFICATION_PROMPT
+from app.services.injection import INJECTION_SYSTEM
 from app.services.rules import DEFAULT_TEMPLATES, find_matching_template
 from tests.fakes import PipelineHarness, make_row
 
@@ -43,8 +44,8 @@ async def test_calm_template_match_is_auto_sent_without_drafting() -> None:
     assert await harness.run() is InboundStatus.SENT
 
     assert len(harness.gmail_service.sent) == 1
-    # Only the classification call was made; the template replaced the drafting call.
-    assert [call["system"] for call in harness.ai.calls] == [CLASSIFICATION_PROMPT]
+    # Only the injection screen and classification ran; the template replaced the drafting call.
+    assert [call["system"] for call in harness.ai.calls] == [INJECTION_SYSTEM, CLASSIFICATION_PROMPT]
 
 
 async def test_spam_is_ignored_even_when_a_template_matches() -> None:

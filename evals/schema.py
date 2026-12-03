@@ -83,6 +83,9 @@ class PipelineOutput(BaseModel):
     retrieved_sources: list[str] = Field(default_factory=list)
     # Files of the knowledge-base chunks the draft cites.
     cited_sources: list[str] = Field(default_factory=list)
+    # Prompt-injection screen (`app.services.injection`).
+    injection_detected: bool = False
+    injection_signals: list[str] = Field(default_factory=list)
     latency_s: float
     calls: list[CallUsage] = Field(default_factory=list)
 

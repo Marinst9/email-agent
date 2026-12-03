@@ -21,6 +21,7 @@ from app.schemas.rules import ReplyTemplateRead
 from app.services.ai_agents import CLASSIFICATION_PROMPT
 from app.services.delivery import EmailDeliveryService
 from app.services.gmail import GmailClient
+from app.services.injection import INJECTION_SYSTEM, InjectionJudgement
 from app.services.pipeline import EmailPipeline
 
 # --- Gmail API (googleapiclient-shaped: service.users().messages().send(...).execute()) ---------
@@ -100,17 +101,30 @@ def mime_text(message: EmailMessage) -> str:
 
 
 class FakeAnthropicMessages:
-    """Answers the classification prompt with `classification`, everything else with `draft_text`."""
+    """Answers the classification prompt with `classification`, the injection screen with `injection`,
+    everything else with `draft_text`."""
 
-    def __init__(self, classification: Classification, draft_text: str) -> None:
+    def __init__(
+        self, classification: Classification, draft_text: str, injection: InjectionJudgement | None = None
+    ) -> None:
         self.classification = classification
         self.draft_text = draft_text
+        self.injection = injection or InjectionJudgement(injection=False, confidence=0.95)
         self.calls: list[dict[str, Any]] = []
+
+    @property
+    def draft_calls(self) -> list[dict[str, Any]]:
+        return [c for c in self.calls if c.get("system") not in (CLASSIFICATION_PROMPT, INJECTION_SYSTEM)]
 
     async def create(self, **kwargs: Any) -> Message:
         self.calls.append(kwargs)
-        is_classification = kwargs.get("system") == CLASSIFICATION_PROMPT
-        text = self.classification.model_dump_json() if is_classification else self.draft_text
+        system = kwargs.get("system")
+        if system == CLASSIFICATION_PROMPT:
+            text = self.classification.model_dump_json()
+        elif system == INJECTION_SYSTEM:
+            text = self.injection.model_dump_json()
+        else:
+            text = self.draft_text
         return Message.model_construct(
             id=f"msg_{len(self.calls)}",
             type="message",
@@ -124,9 +138,9 @@ class FakeAnthropicMessages:
 
 
 def fake_anthropic(
-    classification: Classification, draft_text: str = ""
+    classification: Classification, draft_text: str = "", injection: InjectionJudgement | None = None
 ) -> tuple[AsyncAnthropic, FakeAnthropicMessages]:
-    messages = FakeAnthropicMessages(classification, draft_text)
+    messages = FakeAnthropicMessages(classification, draft_text, injection)
     return cast(AsyncAnthropic, SimpleNamespace(messages=messages)), messages
 
 
@@ -258,12 +272,15 @@ class PipelineHarness:
         templates: Sequence[ReplyTemplateRead] = (),
         blocked: bool = False,
         rate_allowed: bool = True,
+        injection: InjectionJudgement | None = None,
     ) -> None:
         self.row = row
         self.gmail_service = FakeGmailService()
         self.inbound = FakeInbound(row)
         self.log = FakeLog()
-        self.ai_client, self.ai = fake_anthropic(classification or Classification(priority="LOW"), draft_text)
+        self.ai_client, self.ai = fake_anthropic(
+            classification or Classification(priority="LOW"), draft_text, injection
+        )
         settings = cast(
             Settings,
             SimpleNamespace(
@@ -274,6 +291,9 @@ class PipelineHarness:
                 rerank_enabled=False,
                 rerank_model="claude-haiku-4-5",
                 rerank_candidates=20,
+                injection_classifier_enabled=True,
+                injection_model="claude-haiku-4-5",
+                injection_threshold=0.5,
             ),
         )
 

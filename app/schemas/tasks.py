@@ -18,6 +18,7 @@ class TaskState(StrEnum):
 class TaskStage(StrEnum):
     QUEUED = "queued"
     FILTERING = "filtering"
+    SCREENING = "screening"  # prompt-injection screen
     CLASSIFYING = "classifying"
     RETRIEVING = "retrieving"
     DRAFTING = "drafting"
